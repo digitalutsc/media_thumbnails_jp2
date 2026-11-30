@@ -75,10 +75,20 @@ class MediaThumbnailJp2 extends MediaThumbnailBase {
     $im = new \Imagick();
     $sourceUri = \Drupal::config('media.settings')->get('icon_base_uri') . '/generic.png';
     $path = $this->fileSystem->realpath($sourceUri);
-    $im->readimage($path);
-    $image = $im->getImageBlob();
-    $im->clear();
-    $im->destroy();
+    // The icon is missing e.g. on a site whose public files weren't all
+    // copied over.
+    try {
+      $im->readimage($path);
+      $image = $im->getImageBlob();
+    }
+    catch (\ImagickException $e) {
+      $this->logger->warning($e->getMessage());
+      return NULL;
+    }
+    finally {
+      $im->clear();
+      $im->destroy();
+    }
     // Return generic thumbnail.
     return \Drupal::service('file.repository')->writeData($image, $sourceUri);
   }
