@@ -39,7 +39,8 @@ class MediaThumbnailJp2 extends MediaThumbnailBase {
 
     // Read the Jp2.
     try {
-      $cmd = "convert " . $path . " -resize " . $width . "x" . $width . " /tmp/" . $filename . ".jpg";
+      // File names can contain spaces and shell characters.
+      $cmd = "convert " . escapeshellarg($path) . " -resize " . escapeshellarg($width . "x" . $width) . " " . escapeshellarg("/tmp/" . $filename . ".jpg");
       exec($cmd);
     }
     catch (\ImagickException $e) {
