@@ -35,35 +35,60 @@ class MediaThumbnailJp2 extends MediaThumbnailBase {
 
     $width = $this->configuration['width'] ?? 500;
 
-    $filename = basename($path);
+    // Convert the Jp2 to a JPEG in a new temporary file, so that files with
+    // the same name never share it, and remove it afterwards.
+    $image = NULL;
+    $temporary = $this->fileSystem->tempnam('temporary://', 'media_thumbnails_jp2_');
+    $output_path = $temporary ? $this->fileSystem->realpath($temporary) : FALSE;
+    if ($path && $output_path) {
+      // File names can contain spaces and shell characters.
+      $cmd = "convert " . escapeshellarg($path) . " -resize " . escapeshellarg($width . "x" . $width) . " " . escapeshellarg("jpg:" . $output_path) . " 2>&1";
+      exec($cmd, $output, $status);
+      if ($status === 0 && filesize($output_path)) {
+        $im = new \Imagick();
+        try {
+          $im->readimage($output_path);
+          $image = $im->getImageBlob();
+        }
+        catch (\ImagickException $e) {
+          $this->logger->warning($e->getMessage());
+        }
+        $im->clear();
+        $im->destroy();
+      }
+      else {
+        $this->logger->warning('Could not convert @path: @output', [
+          '@path' => $path,
+          '@output' => implode(' ', $output),
+        ]);
+      }
+    }
+    if ($temporary) {
+      $this->fileSystem->unlink($temporary);
+    }
 
-    // Read the Jp2.
+    if ($image !== NULL) {
+      // Return a new managed file object using the generated thumbnail.
+      return \Drupal::service('file.repository')->writeData($image, $sourceUri . ".jpg");
+    }
+
+    $im = new \Imagick();
+    $sourceUri = \Drupal::config('media.settings')->get('icon_base_uri') . '/generic.png';
+    $path = $this->fileSystem->realpath($sourceUri);
+    // The icon is missing e.g. on a site whose public files weren't all
+    // copied over.
     try {
-      $cmd = "convert " . $path . " -resize " . $width . "x" . $width . " /tmp/" . $filename . ".jpg";
-      exec($cmd);
+      $im->readimage($path);
+      $image = $im->getImageBlob();
     }
     catch (\ImagickException $e) {
       $this->logger->warning($e->getMessage());
       return NULL;
     }
-
-    $im = new \Imagick();
-
-    if (file_exists("/tmp/" . $filename . ".jpg")) {
-      $im->readimage("/tmp/" . $filename . ".jpg");
-      $image = $im->getImageBlob();
+    finally {
       $im->clear();
       $im->destroy();
-      // Return a new managed file object using the generated thumbnail.
-      return \Drupal::service('file.repository')->writeData($image, $sourceUri . ".jpg");
     }
-
-    $sourceUri = \Drupal::config('media.settings')->get('icon_base_uri') . '/generic.png';
-    $path = $this->fileSystem->realpath($sourceUri);
-    $im->readimage($path);
-    $image = $im->getImageBlob();
-    $im->clear();
-    $im->destroy();
     // Return generic thumbnail.
     return \Drupal::service('file.repository')->writeData($image, $sourceUri);
   }
